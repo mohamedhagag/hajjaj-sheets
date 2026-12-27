@@ -1,0 +1,50 @@
+[package]
+name = "hajjaj-sheets"
+version = "0.1.0"
+edition = "2024"
+description = "A fast, Excel-compatible spreadsheet with full right-to-left support"
+repository = "https://github.com/mohamedhagag/hajjaj-sheets"
+publish = false
+
+[dependencies]
+calamine = "0.41.0"
+chrono = { version = "0.4.46", default-features = false, features = ["std"] }
+csv = "1.4.0"
+dirs = "7.0.0"
+eframe = "0.35"
+egui-phosphor = "0.13"
+fontdb = "0.24.0"
+ironcalc = "0.9.1"
+ironcalc_base = "0.9.1"
+pollster = "1.0.3"
+rfd = "0.18.0"
+roxmltree = "0.21.3"
+semver = "1.0.28"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+unicode-bidi = "0.3.18"
+ureq = "3"
+zip = "9.10.1"
+
+[dev-dependencies]
+egui_kittest = { version = "0.35", features = ["eframe", "wgpu"] }
+image = "0.25"
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+
+[target."cfg(windows)".dependencies]
+self-replace = "1.5.1"
+
+[target."cfg(windows)".build-dependencies]
+winresource = "0.1.34"

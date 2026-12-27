@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Hajjaj Sheets
+Comment=Spreadsheets with full right-to-left support
+Exec=hajjaj-sheets %f
+Icon=hajjaj-sheets
+Terminal=false
+Categories=Office;Spreadsheet;
+MimeType=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-excel;application/vnd.oasis.opendocument.spreadsheet;text/csv;

@@ -1,0 +1,95 @@
+# Pushing a tag like v0.2.0 builds every download and publishes the release.
+# Running it by hand only builds.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  HAJJAJ_RELEASE: "1"
+  RUST: "1.94.1"
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: The tag must match the version in Cargo.toml
+        if: github.ref_type == 'tag'
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - run: |
+          rustup toolchain install "$RUST" --profile minimal
+          rustup default "$RUST"
+          mkdir out
+      - name: Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy libwayland-dev libxkbcommon-dev
+          cargo test --locked --release --lib --test files
+          cargo build --locked --release
+          packaging/appimage.sh target/release/hajjaj-sheets out/Hajjaj-Sheets-x86_64.AppImage
+      - name: Windows
+        if: runner.os == 'Windows'
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          cargo test --locked --release --lib --test files
+          cargo build --locked --release
+          cp target/release/hajjaj-sheets.exe out/Hajjaj-Sheets-windows-x86_64.exe
+      - name: macOS
+        if: runner.os == 'macOS'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: |
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+          cargo test --locked --release --lib --test files
+          cargo build --locked --release --target aarch64-apple-darwin --target x86_64-apple-darwin
+          app="Hajjaj Sheets.app/Contents"
+          mkdir -p "$app/MacOS" "$app/Resources" icon.iconset
+          lipo -create -output "$app/MacOS/hajjaj-sheets" target/{aarch64,x86_64}-apple-darwin/release/hajjaj-sheets
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          sed "s/@VERSION@/$version/" packaging/Info.plist > "$app/Info.plist"
+          for s in 16 32 128 256 512; do sips -z $s $s packaging/icon.png --out icon.iconset/icon_${s}x$s.png >/dev/null; done
+          iconutil -c icns icon.iconset -o "$app/Resources/icon.icns"
+          codesign --force --sign - "Hajjaj Sheets.app"
+          codesign --verify --strict "Hajjaj Sheets.app"
+          ditto -c -k --keepParent "Hajjaj Sheets.app" out/Hajjaj-Sheets-macos-universal.zip
+      - name: The program starts
+        run: |
+          case "$RUNNER_OS" in
+            Linux) out/*.AppImage --appimage-extract-and-run --help ;;
+            Windows) target/release/hajjaj-sheets.exe --help ;;
+            macOS) "Hajjaj Sheets.app/Contents/MacOS/hajjaj-sheets" --help ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ runner.os }}
+          path: out/*
+          if-no-files-found: error
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" out/* --verify-tag --title "Hajjaj Sheets ${GITHUB_REF_NAME#v}" --notes-file packaging/release-notes.md
