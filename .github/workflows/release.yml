@@ -13,8 +13,9 @@ env:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-latest, macos-latest]
+        os: [ubuntu-22.04, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -46,8 +47,32 @@ jobs:
           cargo test --locked --release --lib --test files
           cargo build --locked --release
           cp target/release/hajjaj-sheets.exe out/Hajjaj-Sheets-windows-x86_64.exe
+      - name: The program starts
+        run: |
+          case "$RUNNER_OS" in
+            Linux) out/*.AppImage --appimage-extract-and-run --help ;;
+            Windows) target/release/hajjaj-sheets.exe --help ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ runner.os }}
+          path: out/*
+          if-no-files-found: error
+  # On its own, so that waiting for a Mac never holds up the other downloads.
+  macos:
+    runs-on: macos-15-intel # builds for both kinds of Mac; shorter queues than Apple silicon
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install "$RUST" --profile minimal
+          rustup default "$RUST"
+          mkdir out
       - name: macOS
-        if: runner.os == 'macOS'
         env:
           MACOSX_DEPLOYMENT_TARGET: "11.0"
         run: |
@@ -65,15 +90,10 @@ jobs:
           codesign --verify --strict "Hajjaj Sheets.app"
           ditto -c -k --keepParent "Hajjaj Sheets.app" out/Hajjaj-Sheets-macos-universal.zip
       - name: The program starts
-        run: |
-          case "$RUNNER_OS" in
-            Linux) out/*.AppImage --appimage-extract-and-run --help ;;
-            Windows) target/release/hajjaj-sheets.exe --help ;;
-            macOS) "Hajjaj Sheets.app/Contents/MacOS/hajjaj-sheets" --help ;;
-          esac
+        run: '"Hajjaj Sheets.app/Contents/MacOS/hajjaj-sheets" --help'
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ runner.os }}
+          name: macOS
           path: out/*
           if-no-files-found: error
   publish:
@@ -82,14 +102,32 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
+          name: Linux
           path: out
-          merge-multiple: true
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" out/* --verify-tag --title "Hajjaj Sheets ${GITHUB_REF_NAME#v}" --notes-file packaging/release-notes.md
+      - uses: actions/download-artifact@v4
+        with:
+          name: Windows
+          path: out
+      - run: gh release create "$GITHUB_REF_NAME" out/* --verify-tag --title "Hajjaj Sheets ${GITHUB_REF_NAME#v}" --notes-file packaging/release-notes.md
+  publish-macos:
+    if: github.ref_type == 'tag'
+    needs: [macos, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: macOS
+          path: out
+      - run: gh release upload "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY"
