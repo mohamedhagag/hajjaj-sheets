@@ -21,6 +21,8 @@ fn main() -> eframe::Result {
             .with_inner_size([1360.0, 860.0])
             .with_min_inner_size([720.0, 460.0])
             .with_icon(icon),
+        #[cfg(target_os = "macos")]
+        renderer: if has_metal() { eframe::Renderer::Wgpu } else { eframe::Renderer::Glow },
         ..Default::default()
     };
     eframe::run_native(
@@ -38,4 +40,15 @@ fn main() -> eframe::Result {
             Ok(Box::new(app))
         }),
     )
+}
+
+/// wgpu draws only with Metal on a Mac, and most virtual machines have none. macOS can still run OpenGL in software there.
+#[cfg(target_os = "macos")]
+fn has_metal() -> bool {
+    use objc2::{rc::Retained, runtime::NSObject};
+    #[link(name = "Metal", kind = "framework")]
+    unsafe extern "C" {
+        fn MTLCreateSystemDefaultDevice() -> *mut NSObject;
+    }
+    unsafe { Retained::from_raw(MTLCreateSystemDefaultDevice()) }.is_some()
 }
