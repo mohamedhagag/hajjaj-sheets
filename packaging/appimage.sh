@@ -7,7 +7,11 @@ trap 'rm -rf "$d"' EXIT
 mkdir -p "$d/app/usr/bin"
 install -m755 "$1" "$d/app/usr/bin/hajjaj-sheets"
 cp "$here/hajjaj-sheets.desktop" "$d/app/"
-cp "$here/icon.png" "$d/app/hajjaj-sheets.png"
+cp "$here/icons/256.png" "$d/app/hajjaj-sheets.png"
+# AppImageLauncher and similar tools take the icon from here only.
+for s in 16 24 32 48 64 128 256 512; do
+    install -Dm644 "$here/icons/$s.png" "$d/app/usr/share/icons/hicolor/${s}x$s/apps/hajjaj-sheets.png"
+done
 ln -s hajjaj-sheets.png "$d/app/.DirIcon"
 ln -s usr/bin/hajjaj-sheets "$d/app/AppRun"
 curl -fsSL -o "$d/tool" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage

@@ -9,9 +9,14 @@ struct T(Harness<'static, App>);
 
 impl T {
     fn new(doc: Doc) -> T {
+        T::paced(doc, 0.25)
+    }
+    /// With this many seconds from frame to frame.
+    fn paced(doc: Doc, dt: f32) -> T {
         let mut h = Harness::builder()
             .with_size([1360.0, 820.0])
             .with_max_steps(12)
+            .with_step_dt(dt)
             .build_eframe(move |cc| App::new(&cc.egui_ctx, doc, None));
         h.run_ok();
         T(h)
@@ -498,4 +503,53 @@ fn a_finished_update_offers_a_restart() {
     t.press(Key::Enter);
     t.menu("Restart to update");
     assert!(matches!(t.app().dialog, Some(hajjaj_sheets::dialogs::Dialog::Unsaved(_))), "asks to save first");
+}
+
+#[test]
+fn double_clicks_fit_columns_and_fill_down() {
+    let mut t = T::paced(Doc::blank(), 1.0 / 60.0);
+    t.fill(1, 1, &[&["a", "1", "Item 1", "5"], &["b", "2"], &["c"], &["d"], &["a much longer text than fits", ""]]);
+    let double = |t: &mut T, p: Pos2| {
+        for _ in 0..2 {
+            t.button(p, PointerButton::Primary, true, Modifiers::NONE);
+            t.button(p, PointerButton::Primary, false, Modifiers::NONE);
+        }
+        t.steps(30);
+    };
+    // One click on the handle changes nothing.
+    t.run(Cmd::Select([1, 2, 2, 2]));
+    let p = t.handle();
+    t.click(p);
+    assert_eq!((t.sel().as_str(), t.text(3, 2).as_str()), ("B1:B2", ""));
+    // The handle: two numbers continue, down to the end of the column beside them.
+    t.run(Cmd::Select([1, 2, 2, 2]));
+    let p = t.handle();
+    double(&mut t, p);
+    assert_eq!((t.text(5, 2).as_str(), t.text(6, 2).as_str(), t.sel().as_str()), ("5", "", "B1:B5"));
+    t.run(Cmd::Select([1, 3, 1, 3]));
+    let p = t.handle();
+    double(&mut t, p);
+    assert_eq!((t.text(5, 3).as_str(), t.text(6, 3).as_str()), ("Item 5", ""));
+    // One number alone is copied, as Excel does.
+    t.run(Cmd::Select([1, 4, 1, 4]));
+    let p = t.handle();
+    double(&mut t, p);
+    assert_eq!((t.text(5, 4).as_str(), t.text(6, 4).as_str()), ("5", ""));
+    // A heading: on its edge, and anywhere else on it.
+    let width = |t: &T, c| t.app().grid.cols.size(c);
+    let y = t.app().grid.geo.unwrap().cells.top() - 10.0;
+    let was = width(&t, 1);
+    let edge = (t.at(1, 1).x + t.at(1, 2).x) / 2.0;
+    double(&mut t, Pos2::new(edge, y));
+    let fitted = width(&t, 1);
+    assert!(fitted > was, "{was} -> {fitted}");
+    t.key(CTRL, Key::Z);
+    assert_eq!(width(&t, 1), was);
+    let x = t.at(1, 1).x;
+    double(&mut t, Pos2::new(x, y));
+    assert_eq!(width(&t, 1), fitted);
+    // A cell opens for editing.
+    let p = t.at(2, 1);
+    double(&mut t, p);
+    assert!(t.app().edit.is_some());
 }

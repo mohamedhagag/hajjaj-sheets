@@ -131,6 +131,7 @@ pub enum Cmd {
     Proceed(After),
     CheckUpdates,
     AutoUpdate,
+    MakeDefault,
     Restart,
 }
 
@@ -673,6 +674,13 @@ impl App {
                 self.find_updates(ctx, true);
                 Ok(())
             }
+            Cmd::MakeDefault => match crate::register::make_default() {
+                Ok(m) => {
+                    self.say(m);
+                    Ok(())
+                }
+                Err(e) => Err(e),
+            },
             Cmd::AutoUpdate => {
                 self.settings.no_auto_update ^= true;
                 self.save_settings();
@@ -1263,6 +1271,20 @@ impl App {
         }
     }
 
+    /// Opens the first file here if nothing is open yet, and the others in their own windows.
+    #[cfg(target_os = "macos")]
+    fn open_from_finder(&mut self, ctx: &Context) {
+        for p in crate::finder::take(ctx) {
+            let free = self.doc.path.is_none() && !self.doc.dirty() && self.editor.is_none() && !self.busy();
+            match &self.updates {
+                Some(t) if !free => {
+                    let _ = crate::update::relaunch(t, Some(&p));
+                }
+                _ => self.guard(ctx, After::Open(Some(p))),
+            }
+        }
+    }
+
     pub fn frame(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         if self.fonts.poll(&ctx) {
@@ -1285,6 +1307,8 @@ impl App {
         if let Some(p) = ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone())) {
             self.cmds.push(Cmd::Open(Some(p)));
         }
+        #[cfg(target_os = "macos")]
+        self.open_from_finder(&ctx);
         self.shortcuts(&ctx);
         self.editor_keys(&ctx);
         crate::ribbon::top(self, ui);

@@ -234,6 +234,8 @@ pub struct Grid {
     pub focus: bool,
     /// Time spent drawing the last frame, for the benchmark.
     pub last_ms: f64,
+    /// When and where the button last went down.
+    last_press: (f64, Pos2),
 }
 
 impl Default for Grid {
@@ -256,6 +258,7 @@ impl Default for Grid {
             has_cf: false,
             focus: true,
             last_ms: 0.0,
+            last_press: (f64::NEG_INFINITY, Pos2::ZERO),
         }
     }
 }
@@ -1270,18 +1273,25 @@ fn scrollbars(app: &App, p: &egui::Painter, g: &Geo, full: Rect, aw: f64, ah: f6
 #[allow(clippy::too_many_arguments)]
 fn pointer(app: &mut App, ui: &mut Ui, resp: &egui::Response, g: &Geo, full: Rect, hw: f32, aw: f64, ah: f64, o: [f64; 2]) {
     let ctx = ui.ctx().clone();
-    let (pos, press, down, released, second, double, mods) = ctx.input(|i| {
+    let (pos, press, down, released, second, now, mods) = ctx.input(|i| {
         (
             i.pointer.interact_pos().or(i.pointer.hover_pos()),
             i.pointer.primary_pressed(),
             i.pointer.primary_down(),
             i.pointer.primary_released(),
             i.pointer.secondary_pressed(),
-            i.pointer.button_double_clicked(egui::PointerButton::Primary),
+            i.time,
             i.modifiers,
         )
     });
     let Some(pos) = pos else { return };
+    // egui reports a double click when the button comes up again; here it counts going down.
+    let mut double = false;
+    if press {
+        let (t, p) = app.grid.last_press;
+        double = now - t <= ctx.options(|o| o.input_options.max_double_click_delay) && p.distance(pos) < 6.0;
+        app.grid.last_press = if double { (f64::NEG_INFINITY, pos) } else { (now, pos) };
+    }
     let blocked = app.dialog.is_some() || app.busy();
     let over = resp.contains_pointer() && !blocked && !egui::Popup::is_any_open(&ctx);
     let s = app.doc.sheet();
@@ -1360,14 +1370,14 @@ fn pointer(app: &mut App, ui: &mut Ui, resp: &egui::Response, g: &Geo, full: Rec
         } else if in_side && edge_row(app).is_some() && !double {
             let k = edge_row(app).unwrap();
             app.grid.drag = Drag::SizeRow(k, app.grid.rows.size(k), pos.y);
-        } else if in_top && double && edge_col(app).is_some() {
-            let k = edge_col(app).unwrap();
+        } else if in_top && double && (edge_col(app).is_some() || !app.can_point()) {
+            let k = edge_col(app).unwrap_or(c);
             app.grid.drag = Drag::None;
             let (a, z) = if (sel[1]..=sel[3]).contains(&k) && sel[2] == MAX_ROW { (sel[1], sel[3]) } else { (k, k) };
             let r = app.autofit_cols(&ctx, a, z);
             app.check(r);
-        } else if in_side && double && edge_row(app).is_some() {
-            let k = edge_row(app).unwrap();
+        } else if in_side && double && (edge_row(app).is_some() || !app.can_point()) {
+            let k = edge_row(app).unwrap_or(r);
             let (a, z) = if (sel[0]..=sel[2]).contains(&k) && sel[3] == MAX_COL { (sel[0], sel[2]) } else { (k, k) };
             let r = app.autofit_rows(&ctx, a, z);
             app.check(r);
@@ -1404,7 +1414,7 @@ fn pointer(app: &mut App, ui: &mut Ui, resp: &egui::Response, g: &Geo, full: Rec
             }
         } else if on_handle && double {
             // Fill down as far as the neighbouring column has data.
-            let near = [sel[1] - 1, sel[3] + 1].into_iter().filter(|c| *c >= 1);
+            let near = [sel[1] - 1, sel[3] + 1].into_iter().filter(|c| (1..=MAX_COL).contains(c));
             let end = near.map(|c| {
                 let mut r = sel[2];
                 while !app.doc.is_empty(s, r + 1, c) && r < MAX_ROW - 1 {
@@ -1415,6 +1425,8 @@ fn pointer(app: &mut App, ui: &mut Ui, resp: &egui::Response, g: &Geo, full: Rec
             let end = end.max().unwrap_or(sel[2]);
             if end > sel[2] {
                 app.do_fill(sel, [sel[0], sel[1], end, sel[3]], mods.command);
+            } else {
+                app.say("There is no data beside these cells to fill down to");
             }
             app.grid.drag = Drag::None;
         } else if on_handle {
@@ -1488,7 +1500,7 @@ fn pointer(app: &mut App, ui: &mut Ui, resp: &egui::Response, g: &Geo, full: Rec
             }
             Drag::Fill => {
                 let (dr, dc) = ((r - sel[2]).max(sel[0] - r).max(0), (c - sel[3]).max(sel[1] - c).max(0));
-                app.grid.fill_to = if dr == 0 && dc == 0 {
+                app.grid.fill_to = if on_handle || (dr == 0 && dc == 0) {
                     None
                 } else if dr >= dc {
                     Some([sel[0].min(r), sel[1], sel[2].max(r), sel[3]])

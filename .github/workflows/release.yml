@@ -53,6 +53,19 @@ jobs:
             Linux) out/*.AppImage --appimage-extract-and-run --help ;;
             Windows) target/release/hajjaj-sheets.exe --help ;;
           esac
+      - name: Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = (Select-String '^version = "(.+)"' Cargo.toml | Select-Object -First 1).Matches.Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" "/DExe=$PWD\target\release\hajjaj-sheets.exe" "/O$PWD\out" packaging\setup.iss
+          if ($LASTEXITCODE) { exit 1 }
+          packaging\test-installer.ps1 -Setup out\Hajjaj-Sheets-Setup-windows-x86_64.exe -Version $version
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Windows'
+        with:
+          name: Windows-screenshots
+          path: shots
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ runner.os }}
@@ -84,13 +97,23 @@ jobs:
           lipo -create -output "$app/MacOS/hajjaj-sheets" target/{aarch64,x86_64}-apple-darwin/release/hajjaj-sheets
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           sed "s/@VERSION@/$version/" packaging/Info.plist > "$app/Info.plist"
-          for s in 16 32 128 256 512; do sips -z $s $s packaging/icon.png --out icon.iconset/icon_${s}x$s.png >/dev/null; done
+          for s in 16 32 128 256 512; do
+            cp packaging/icons/$s.png icon.iconset/icon_${s}x$s.png
+            cp packaging/icons/$((s * 2)).png icon.iconset/icon_${s}x$s@2x.png
+          done
           iconutil -c icns icon.iconset -o "$app/Resources/icon.icns"
           codesign --force --sign - "Hajjaj Sheets.app"
           codesign --verify --strict "Hajjaj Sheets.app"
           ditto -c -k --keepParent "Hajjaj Sheets.app" out/Hajjaj-Sheets-macos-universal.zip
       - name: The program starts
         run: '"Hajjaj Sheets.app/Contents/MacOS/hajjaj-sheets" --help'
+      - name: Finder can open files with it
+        run: packaging/test-macos.sh "Hajjaj Sheets.app" shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macOS-screenshots
+          path: shots
       - uses: actions/upload-artifact@v4
         with:
           name: macOS
@@ -117,6 +140,28 @@ jobs:
           name: Windows
           path: out
       - run: gh release create "$GITHUB_REF_NAME" out/* --verify-tag --title "Hajjaj Sheets ${GITHUB_REF_NAME#v}" --notes-file packaging/release-notes.md
+  # Installs 0.1.0, the first version that could update, and lets it find the new release.
+  windows-update:
+    if: github.ref_type == 'tag'
+    needs: publish
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: |
+          gh release download v0.1.0 -p '*windows-x86_64.exe' -D old
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp /DVersion=0.1.0 "/DExe=$PWD\old\Hajjaj-Sheets-windows-x86_64.exe" "/O$PWD\old" packaging\setup.iss
+          if ($LASTEXITCODE) { exit 1 }
+          packaging\test-installer.ps1 -Setup old\Hajjaj-Sheets-Setup-windows-x86_64.exe -Version 0.1.0 -UpdatesTo $env:GITHUB_REF_NAME.TrimStart('v')
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Windows-update-screenshots
+          path: shots
   publish-macos:
     if: github.ref_type == 'tag'
     needs: [macos, publish]

@@ -284,6 +284,9 @@ fn title(app: &mut App, ui: &mut Ui, pal: &Pal) {
             app.cmds.push(Cmd::Dlg(Dialog::Shortcuts));
         }
         if app.updates.is_some() {
+            if crate::register::available() && item(ui, ph::FILE_XLS, "Open Excel and CSV files with this app", "") {
+                app.cmds.push(Cmd::MakeDefault);
+            }
             if item(ui, ph::ARROW_CIRCLE_UP, "Check for updates", crate::update::VERSION) {
                 app.cmds.push(Cmd::CheckUpdates);
             }

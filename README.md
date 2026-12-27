@@ -10,12 +10,19 @@ in both directions, with full right-to-left sheets and Arabic text.
 ## Download
 
 Get the [latest release](https://github.com/mohamedhagag/hajjaj-sheets/releases/latest) for Linux
-(AppImage), Windows or macOS. The release page says which file to pick and how to get past the
+(AppImage), Windows (installer) or macOS. The release page says which file to pick and how to get past the
 first-launch warning.
 
 The app looks for a new version on GitHub every few hours when it starts, checks the download
 against the SHA-256 that GitHub publishes, and installs it for the next launch. Nothing about
 you or your files is sent. Turn it off with File > Update automatically.
+
+## Opening files from the desktop
+
+Once the app is set up, `.xlsx`, `.xlsm`, `.xls`, `.xlsb`, `.ods`, `.csv` and `.tsv` files offer it
+under "Open with". The Windows installer, the macOS app and AppImageLauncher do that by
+themselves. **File > Open Excel and CSV files with this app** makes it the default: on Linux it
+also adds the app to the menu, and on Windows it opens the settings page where you confirm.
 
 ## Run from source
 
@@ -30,9 +37,10 @@ compiles every library, so it takes several minutes.
 
 ## What it does
 
-- **Cells**: copy, cut and paste (with values, formats and transpose), fill handle, series,
+- **Cells**: copy, cut and paste (with values, formats and transpose), fill handle (double-click it to fill
+  down beside your data), series,
   row numbering, merge and unmerge, split text to columns, find and replace, links, names.
-- **Rows, columns, sheets**: insert, delete, hide, resize, fit to contents, freeze; add,
+- **Rows, columns, sheets**: insert, delete, hide, resize, fit to contents (double-click the heading), freeze; add,
   rename, move, duplicate, hide and colour sheets.
 - **Formatting**: fonts, colours, borders, alignment, wrapping, number formats, format
   painter, highlight rules, data bars, colour scales and icons.
@@ -96,6 +104,8 @@ python3 tests/verify.py      # checks saved files with openpyxl and LibreOffice
 `SHOTS=dir cargo test --test ui` also saves screenshots.
 
 ## Release a new version
+
+The icons are drawn from `packaging/icon.svg` and `icon-small.svg` by `packaging/icons.sh`.
 
 Change `version` in `Cargo.toml`, run `cargo check` so `Cargo.lock` follows, commit, then push a
 matching tag such as `v0.2.0`. GitHub builds and publishes the downloads, and installed copies
