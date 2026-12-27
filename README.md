@@ -100,3 +100,8 @@ python3 tests/verify.py      # checks saved files with openpyxl and LibreOffice
 Change `version` in `Cargo.toml`, run `cargo check` so `Cargo.lock` follows, commit, then push a
 matching tag such as `v0.2.0`. GitHub builds and publishes the downloads, and installed copies
 update themselves.
+
+## Licence
+
+[MIT](LICENSE). The bundled fonts keep their own licence, the SIL Open Font License; see
+`assets/fonts`.

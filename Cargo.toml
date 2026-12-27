@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 description = "A fast, Excel-compatible spreadsheet with full right-to-left support"
 repository = "https://github.com/mohamedhagag/hajjaj-sheets"
+license = "MIT"
 publish = false
 
 [dependencies]
