@@ -1275,7 +1275,7 @@ impl App {
     #[cfg(target_os = "macos")]
     fn open_from_finder(&mut self, ctx: &Context) {
         for p in crate::finder::take(ctx) {
-            let free = self.doc.path.is_none() && !self.doc.dirty() && self.editor.is_none() && !self.busy();
+            let free = self.doc.path.is_none() && !self.doc.dirty() && self.edit.is_none() && !self.busy();
             match &self.updates {
                 Some(t) if !free => {
                     let _ = crate::update::relaunch(t, Some(&p));

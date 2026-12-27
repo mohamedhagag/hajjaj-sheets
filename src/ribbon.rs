@@ -346,13 +346,17 @@ fn title(app: &mut App, ui: &mut Ui, pal: &Pal) {
 
 fn logo(p: &egui::Painter, r: Rect, pal: &Pal) {
     p.rect_filled(r, 7.0, pal.accent);
-    let w = pal.surface;
-    let s = r.shrink(6.5);
-    // An "H" made of cells.
+    let s = r.shrink(4.0);
+    // The app icon: an "H" made of cells, with the middle one selected.
     let c = s.width() / 3.0;
-    for (x, y) in [(0, 0), (2, 0), (0, 1), (1, 1), (2, 1), (0, 2), (2, 2)] {
-        let m = s.min + vec2(x as f32 * c, y as f32 * c);
-        p.rect_filled(Rect::from_min_size(m, vec2(c - 1.0, c - 1.0)), 1.0, w);
+    for (x, y) in (0..9).map(|i| (i % 3, i / 3)) {
+        let m = s.min + vec2(x as f32 * c, y as f32 * c) + vec2(0.5, 0.5);
+        let fill = match (x, y) {
+            (1, 1) => Color32::from_rgb(0xFF, 0xC5, 0x3D),
+            (1, _) => pal.surface.gamma_multiply(0.25),
+            _ => pal.surface,
+        };
+        p.rect_filled(Rect::from_min_size(m, vec2(c - 1.0, c - 1.0)), 1.0, fill);
     }
 }
 
