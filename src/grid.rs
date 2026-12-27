@@ -67,20 +67,25 @@ impl Axis {
     }
     fn visible(&self, from: f64, to: f64, max_index: i32) -> Vec<i32> {
         let mut v = vec![];
-        let mut px = from.max(0.0);
-        while px < to {
-            let i = self.at(px);
-            if i > max_index {
-                break;
-            }
-            let s = self.size(i);
+        let from = from.max(0.0);
+        let mut i = self.at(from);
+        let mut px = self.start(i);
+        let mut k = self.ex.partition_point(|x| x.0 < i);
+        // Counts up, rather than looking up the item at each position: rounding could then
+        // find the same item again, for ever.
+        while (px < to || (v.is_empty() && from < to)) && i <= max_index.min(self.max) {
+            let s = match self.ex.get(k) {
+                Some(x) if x.0 == i => {
+                    k += 1;
+                    x.1
+                }
+                _ => self.default,
+            };
             if s > 0.0 {
                 v.push(i);
             }
-            if i >= self.max {
-                break;
-            }
-            px = self.start(i) + s.max(0.01);
+            px += s;
+            i += 1;
         }
         v
     }
@@ -1951,7 +1956,7 @@ fn context_menu(app: &mut App, ui: &mut Ui) {
 
 #[cfg(test)]
 mod tests {
-    use super::Axis;
+    use super::{Axis, MAX_ROW};
     #[test]
     fn axis_skips_hidden_and_finds_positions() {
         let a = Axis::new(10.0, 100, vec![(2, 0.0), (3, 0.0), (5, 30.0)]);
@@ -1962,5 +1967,19 @@ mod tests {
         assert_eq!(a.visible(0.0, 51.0, 100), vec![1, 4, 5, 6]);
         assert_eq!(a.step(1, 1), 4);
         assert_eq!(a.step(4, -1), 1);
+    }
+
+    #[test]
+    fn uneven_rows_are_listed_once_and_in_order() {
+        let sizes = [20.0, 31.8, 46.733333333333334, 61.666666666666664, 0.0, 76.6];
+        let a = Axis::new(20.0, MAX_ROW, (1..=25_000).map(|i| (i, sizes[(i * 7 % 11 % 6) as usize])).collect());
+        for n in 0..20_000 {
+            let from = n as f64 * 37.3;
+            let v = a.visible(from, from + 600.0, MAX_ROW);
+            assert!(v.windows(2).all(|w| w[0] < w[1]) && v.iter().all(|&i| a.size(i) > 0.0));
+            assert!(a.start(v[0]) <= from && a.start(v[v.len() - 1] + 1) >= from + 599.9, "{from}: {v:?}");
+        }
+        assert_eq!(a.visible(0.0, 0.0, 5), Vec::<i32>::new());
+        assert_eq!(Axis::new(20.0, 9, vec![(2, 0.0)]).visible(0.0, 1e9, 4), [1, 3, 4]);
     }
 }

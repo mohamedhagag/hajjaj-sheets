@@ -101,7 +101,15 @@ pub fn append_line(job: &mut LayoutJob, line: &str, rtl_base: bool, format: &Tex
         return;
     }
     for p in pieces(line, rtl_base) {
-        job.append(&p.text, 0.0, format.clone());
+        // Not `append`: it merges pieces of one format, which are then shaped as one run and
+        // turned round again when a single font has both Arabic and Latin letters.
+        let start = job.text.len();
+        job.text.push_str(&p.text);
+        job.sections.push(LayoutSection {
+            leading_space: 0.0,
+            byte_range: start.into()..job.text.len().into(),
+            format: format.clone(),
+        });
     }
 }
 
@@ -199,6 +207,15 @@ mod tests {
     fn numbers_and_latin_keep_their_order_inside_arabic() {
         assert_eq!(vis("فاتورة 2026 ABC"), ["ABC", " ", "2026", " ", "فاتورة"]);
         assert_eq!(vis("Total إجمالي"), ["Total ", "إجمالي"]);
+    }
+
+    #[test]
+    fn pieces_are_shaped_separately() {
+        let mut job = LayoutJob::default();
+        append_line(&mut job, "EG مقاولات", false, &TextFormat::default());
+        append_line(&mut job, "اسم الشركة", true, &TextFormat::default());
+        assert_eq!(job.sections.len(), 5);
+        assert_eq!(job.text, "EG مقاولاتالشركة اسم");
     }
 
     #[test]
