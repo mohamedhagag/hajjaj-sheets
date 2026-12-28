@@ -1691,7 +1691,9 @@ fn keyboard(app: &mut App, ui: &mut Ui, id: egui::Id) {
     }
     // Keep Tab, arrows and Escape for the sheet.
     ctx.memory_mut(|m| {
-        m.request_focus(id);
+        if !m.has_focus(id) {
+            m.request_focus(id);
+        }
         m.set_focus_lock_filter(id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true });
     });
     let (events, mods) = ctx.input(|i| (i.events.clone(), i.modifiers));

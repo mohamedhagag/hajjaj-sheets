@@ -8,6 +8,7 @@ pub mod edit;
 pub mod finder;
 pub mod function_names;
 pub mod grid;
+pub mod input;
 pub mod refs;
 pub mod register;
 pub mod ribbon;

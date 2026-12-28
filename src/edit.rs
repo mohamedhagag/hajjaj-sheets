@@ -561,7 +561,10 @@ impl App {
                 }
                 e.caret = at;
             }
-            resp.request_focus();
+            // Asking again each frame would restart the desktop's input method each time, which delays keys.
+            if !resp.has_focus() {
+                resp.request_focus();
+            }
         } else if resp.gained_focus() || resp.clicked() || resp.is_pointer_button_down_on() {
             e.in_bar = bar;
             e.quick = false;

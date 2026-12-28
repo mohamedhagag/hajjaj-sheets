@@ -195,6 +195,7 @@ pub struct App {
     /// A newer version that is in place and starts next time.
     pub updated: Option<String>,
     title: String,
+    input: crate::input::Queue,
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -249,6 +250,7 @@ impl App {
             update_job: None,
             updated: None,
             title: String::new(),
+            input: Default::default(),
         };
         a.opened();
         a
@@ -1321,6 +1323,9 @@ impl App {
             self.run(&ctx, cmd);
             ctx.request_repaint();
         }
+        if self.input.waiting() {
+            ctx.request_repaint();
+        }
         if self.quitting && self.job.is_none() {
             if let (true, Some(t)) = (std::mem::take(&mut self.restart), &self.updates) {
                 let _ = crate::update::relaunch(t, self.doc.path.as_deref());
@@ -1343,6 +1348,10 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, _: &Context, raw: &mut egui::RawInput) {
+        self.input.pace(raw);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         self.frame(ui);
     }

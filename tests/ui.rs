@@ -553,3 +553,59 @@ fn double_clicks_fit_columns_and_fill_down() {
     double(&mut t, p);
     assert!(t.app().edit.is_some());
 }
+
+/// After a slow frame everything pressed meanwhile arrives at once. None of it may be lost.
+#[test]
+fn input_that_arrives_together() {
+    use eframe::App as _;
+    let mut t = T::new(Doc::blank());
+    let key = |k| [true, false].map(|pressed| Event::Key { key: k, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE });
+    let click = |pos| [true, false].map(|pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+    let burst = |t: &mut T, events: Vec<Event>| {
+        let ctx = t.0.ctx.clone();
+        t.0.input_mut().events.extend(events);
+        for _ in 0..40 {
+            // The harness leaves out this call, which eframe makes before every frame.
+            let mut raw = std::mem::take(t.0.input_mut());
+            t.0.state_mut().raw_input_hook(&ctx, &mut raw);
+            *t.0.input_mut() = raw;
+            t.steps(1);
+        }
+    };
+    let mut ev = vec![];
+    for s in ["7", "8", "9"] {
+        ev.push(Event::Text(s.into()));
+        ev.push(Event::Text("0".into()));
+        ev.extend(key(Key::Enter));
+    }
+    ev.extend(key(Key::Enter));
+    ev.extend(key(Key::ArrowRight));
+    burst(&mut t, ev);
+    assert_eq!(((1..=4).map(|r| t.text(r, 1)).collect::<Vec<_>>(), t.sel()), (["70", "80", "90", ""].map(String::from).to_vec(), "B5".into()));
+
+    // Two cells, clicked and typed into, with the pointer already elsewhere.
+    let (a, b, far) = (t.at(3, 3), t.at(8, 4), t.at(12, 6));
+    let mut ev = vec![Event::PointerMoved(a)];
+    ev.extend(click(a));
+    ev.push(Event::Text("x".into()));
+    ev.push(Event::PointerMoved(b));
+    ev.extend(click(b));
+    ev.push(Event::PointerMoved(far));
+    ev.push(Event::Text("y".into()));
+    ev.extend(key(Key::Enter));
+    burst(&mut t, ev);
+    assert_eq!((t.text(3, 3).as_str(), t.text(8, 4).as_str(), t.sel().as_str()), ("x", "y", "D9"));
+}
+
+/// Restarting the desktop's input method on every frame held keys back on Wayland.
+#[test]
+fn editing_leaves_the_input_method_alone() {
+    let mut t = T::new(Doc::blank());
+    t.typ("a");
+    t.steps(3);
+    for _ in 0..5 {
+        t.steps(1);
+        let ime = t.0.output().platform_output.ime.expect("the editor takes text");
+        assert!(!ime.should_interrupt_composition);
+    }
+}
