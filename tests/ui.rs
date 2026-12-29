@@ -470,17 +470,48 @@ fn save_prompt_runs_once_then_continues() {
     std::fs::remove_file(p).unwrap();
 }
 
+fn wheel(notches: f32) -> Event {
+    Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: egui::vec2(0.0, notches),
+        phase: egui::TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+#[test]
+fn a_notch_of_the_wheel_is_nine_rows() {
+    let mut t = T::paced(Doc::blank(), 1.0 / 60.0);
+    let p = t.app().grid.geo.unwrap().cells.center();
+    t.0.event(Event::PointerMoved(p));
+    t.steps(2);
+    let top = |t: &T| t.app().grid.geo.unwrap().scroll[1];
+    t.0.event(wheel(-1.0));
+    t.steps(60);
+    assert!((175.0..=185.0).contains(&top(&t)), "{}", top(&t));
+    t.0.event(wheel(1.0));
+    t.steps(60);
+    assert!(top(&t) < 1.0, "{}", top(&t));
+}
+
 /// Run with `cargo test --release --test ui frame_time -- --ignored --nocapture`.
+/// FILE=path measures with that workbook.
 #[test]
 #[ignore]
 fn frame_time() {
     use std::time::Instant;
-    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/files/big.csv");
+    let p = std::env::var_os("FILE").map_or_else(
+        || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/files/big.csv"),
+        std::path::PathBuf::from,
+    );
     let mut t = T::new(Doc::open(&p).expect("run the speed test in tests/files.rs first"));
-    let measure = |t: &mut T, name: &str, k: Key| {
+    let measure = |t: &mut T, name: &str, k: Option<Key>| {
         let mut v = vec![];
         for _ in 0..200 {
-            t.0.key_press(k);
+            match k {
+                Some(k) => t.0.key_press(k),
+                None => t.0.event(wheel(-1.0)),
+            }
             let s = Instant::now();
             t.0.step();
             v.push(s.elapsed().as_secs_f64() * 1000.0);
@@ -488,8 +519,13 @@ fn frame_time() {
         v.sort_by(f64::total_cmp);
         println!("{name}: median {:.2} ms, 99% under {:.2} ms", v[100], v[197]);
     };
-    measure(&mut t, "arrow down", Key::ArrowDown);
-    measure(&mut t, "page down", Key::PageDown);
+    measure(&mut t, "arrow down", Some(Key::ArrowDown));
+    measure(&mut t, "page down", Some(Key::PageDown));
+    let p = t.app().grid.geo.unwrap().cells.center();
+    t.0.event(Event::PointerMoved(p));
+    let before = t.app().grid.geo.unwrap().scroll[1];
+    measure(&mut t, "wheel", None);
+    assert!(t.app().grid.geo.unwrap().scroll[1] > before, "the wheel scrolls");
 }
 
 #[test]

@@ -216,7 +216,10 @@ impl App {
             .unwrap_or_default();
         let fonts = FontBook::new(ctx);
         theme::apply(ctx, settings.dark);
-        ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        ctx.options_mut(|o| {
+            o.zoom_with_keyboard = false;
+            o.input_options.line_scroll_speed = 60.0; // points for each notch of a wheel; egui has 40
+        });
         let mut a = App {
             doc,
             views: HashMap::new(),
@@ -334,7 +337,8 @@ impl App {
             return self.stats.3;
         }
         let mut st = Stats { min: f64::INFINITY, max: f64::NEG_INFINITY, ..Default::default() };
-        let b = self.doc.clamp(s, r);
+        let u = self.grid.used(&self.doc);
+        let b = [r[0], r[1], r[2].min(u[2].max(r[0])), r[3].min(u[3].max(r[1]))];
         if b[2] > b[0] || b[3] > b[1] {
             for row in b[0]..=b[2] {
                 for c in b[1]..=b[3] {

@@ -343,6 +343,12 @@ impl Grid {
         self.cols = Axis::new(64.0, MAX_COL, cols);
     }
 
+    /// `Doc::used` of the current sheet, without going through all its rows every time.
+    pub fn used(&mut self, doc: &Doc) -> [i32; 4] {
+        self.sync(doc);
+        self.used
+    }
+
     fn style_id(&self, doc: &Doc, s: u32, r: i32, c: i32) -> i32 {
         let ws = doc.ws(s);
         match ws.sheet_data.cell(r, c) {
@@ -943,6 +949,10 @@ fn border(p: &egui::Painter, a: Pos2, b: Pos2, s: &BorderStyle, c: Color32, px: 
 
 // --------------------------------------------------------------- interaction
 
+/// How far the sheet moves for each point the wheel or the touchpad reports. A notch of a
+/// wheel is 60 of them (see `App::new`), so it moves the sheet by nine rows.
+const SCROLL: f64 = 3.0;
+
 pub fn show(app: &mut App, ui: &mut Ui) {
     let t0 = std::time::Instant::now();
     app.grid.sync(&app.doc);
@@ -977,8 +987,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         if zoom != 1.0 {
             app.cmds.push(Cmd::Zoom(app.zoom * zoom));
         } else if d != Vec2::ZERO && app.dialog.is_none() && app.grid.filter.is_none() {
-            view.scroll[0] -= if rtl { -d.x } else { d.x } as f64 / z * 1.2;
-            view.scroll[1] -= d.y as f64 / z * 1.2;
+            view.scroll[0] -= if rtl { -d.x } else { d.x } as f64 / z * SCROLL;
+            view.scroll[1] -= d.y as f64 / z * SCROLL;
         }
     }
     if let Some((r, c)) = app.grid.reveal.take() {
@@ -1724,11 +1734,8 @@ fn keyboard(app: &mut App, ui: &mut Ui, id: egui::Id) {
                 let sel = app.sel();
                 let go = |app: &mut App, to: (i32, i32)| {
                     if m.shift {
-                        let r = app.sel();
                         app.view_mut().head = to;
-                        // Moving off a merged cell must actually leave it.
-                        let _ = r;
-                        app.grid.reveal = Some((to.0.min(app.doc.used(app.doc.sheet())[2].max(to.0)), to.1));
+                        app.grid.reveal = Some(to);
                     } else {
                         app.select_cell(to.0, to.1);
                     }
