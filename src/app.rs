@@ -364,7 +364,8 @@ impl App {
     }
     pub fn check(&mut self, r: Res) {
         if let Err(e) = r {
-            self.toast = Some(Toast { text: e, error: true, until: Instant::now() + Duration::from_secs(6) });
+            let time = Duration::from_secs(6 + e.chars().count() as u64 / 15); // long enough to read it
+            self.toast = Some(Toast { text: e, error: true, until: Instant::now() + time });
         }
     }
 
@@ -460,9 +461,7 @@ impl App {
         std::thread::Builder::new()
             .stack_size(64 << 20) // deeply nested formulas recurse
             .spawn(move || {
-                let r = std::panic::catch_unwind(|| Doc::open(&p))
-                    .unwrap_or_else(|_| Err("This file could not be opened: it seems to be damaged".into()));
-                let _ = tx.send(r);
+                let _ = tx.send(Doc::open(&p));
                 c.request_repaint();
             })
             .expect("can start a thread");

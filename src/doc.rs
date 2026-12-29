@@ -209,9 +209,13 @@ impl Doc {
     }
 
     pub fn open(path: &Path) -> Res<Doc> {
+        caught(|| Doc::read(path)).map_err(|e| format!("This file could not be opened: {e}"))
+    }
+
+    fn read(path: &Path) -> Res<Doc> {
         let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
         let stem = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
-        let bytes = std::fs::read(path).map_err(|e| format!("Could not read the file: {e}"))?;
+        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
         match ext.as_str() {
             "csv" | "tsv" | "txt" => {
                 let m = load_csv(&bytes, &ext, &stem)?;
@@ -226,10 +230,10 @@ impl Doc {
                 Ok(Doc::wrap(m, None, stem, c, false))
             }
             _ => {
+                not_xlsx(&bytes)?;
                 let carry = Carry::collect(&bytes);
-                let bytes = crate::carry::normalize(bytes);
                 let wb = ironcalc::import::load_from_xlsx_bytes(&bytes, &stem, "en", timezone())
-                    .map_err(|e| format!("This file could not be opened: {e}"))?;
+                    .map_err(|e| e.to_string())?;
                 let mut m = Model::from_workbook(wb, "en")?;
                 m.evaluate();
                 let native = ext == "xlsx";
@@ -249,9 +253,13 @@ impl Doc {
     }
 
     pub fn to_xlsx(&self) -> Res<Vec<u8>> {
+        caught(|| self.write_xlsx()).map_err(|e| format!("Could not write the workbook: {e}"))
+    }
+
+    fn write_xlsx(&self) -> Res<Vec<u8>> {
         let model = self.m.get_model();
         let out = ironcalc::export::save_xlsx_to_writer(model, Cursor::new(Vec::new()))
-            .map_err(|e| format!("Could not write the workbook: {e}"))?
+            .map_err(|e| e.to_string())?
             .into_inner();
         let names: Vec<String> =
             model.workbook.worksheets.iter().map(|w| w.name.clone()).collect();
@@ -1255,6 +1263,57 @@ pub fn shift_formula(f: &str, dr: i32, dc: i32) -> String {
     out
 }
 
+/// Runs `f`; a crash in it becomes an error that says what went wrong and where.
+fn caught<T>(f: impl FnOnce() -> Res<T>) -> Res<T> {
+    use std::cell::RefCell;
+    use std::panic::{catch_unwind, set_hook, take_hook, AssertUnwindSafe};
+    thread_local!(static PLACE: RefCell<String> = const { RefCell::new(String::new()) });
+    static HOOK: std::sync::Once = std::sync::Once::new();
+    HOOK.call_once(|| {
+        let before = take_hook();
+        set_hook(Box::new(move |info| {
+            if let Some(l) = info.location() {
+                PLACE.with(|p| *p.borrow_mut() = format!("{}:{}", short_path(l.file()), l.line()));
+            }
+            before(info);
+        }));
+    });
+    catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|e| {
+        let what = e
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| e.downcast_ref::<&str>().copied())
+            .unwrap_or("unknown error");
+        Err(format!("internal error: {what} (at {})", PLACE.with(|p| p.borrow().clone())))
+    })
+}
+
+/// A source file from its crate on, without the folders of the computer it was built on.
+fn short_path(file: &str) -> String {
+    let parts: Vec<&str> = file.split(['/', '\\']).collect();
+    let src = parts.iter().rposition(|p| *p == "src").unwrap_or(0);
+    parts[src.saturating_sub(1)..].join("/")
+}
+
+/// Says what a file is when it has the name of an xlsx file but is something else.
+fn not_xlsx(bytes: &[u8]) -> Res {
+    if bytes.is_empty() {
+        return Err("the file is empty".into());
+    }
+    if bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]) {
+        let name: Vec<u8> = "EncryptedPackage".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        return Err(if bytes.windows(name.len()).any(|w| w == name) {
+            "it is protected with a password".into()
+        } else {
+            "it is an old Excel workbook (.xls) with another name. Rename it to end in .xls".into()
+        });
+    }
+    if !bytes.starts_with(b"PK") {
+        return Err("it is not an Excel workbook".into());
+    }
+    Ok(())
+}
+
 fn load_csv(bytes: &[u8], ext: &str, name: &str) -> Res<Model<'static>> {
     let text = match bytes {
         [0xFF, 0xFE, rest @ ..] => String::from_utf16_lossy(
@@ -1293,7 +1352,7 @@ fn load_csv(bytes: &[u8], ext: &str, name: &str) -> Res<Model<'static>> {
 /// Values and formulas from .xls, .xlsb and .ods.
 fn load_legacy(path: &Path) -> Res<Model<'static>> {
     use calamine::{open_workbook_auto, Data, Reader};
-    let mut wb = open_workbook_auto(path).map_err(|e| format!("This file could not be opened: {e}"))?;
+    let mut wb = open_workbook_auto(path).map_err(|e| e.to_string())?;
     let mut m = blank_model()?;
     let names = wb.sheet_names();
     for (i, n) in names.iter().enumerate() {

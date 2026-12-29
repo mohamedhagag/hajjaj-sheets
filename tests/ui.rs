@@ -609,3 +609,22 @@ fn editing_leaves_the_input_method_alone() {
         assert!(!ime.should_interrupt_composition);
     }
 }
+
+#[test]
+fn a_file_that_cannot_open_says_why() {
+    let path = std::env::temp_dir().join(format!("hajjaj-broken-{}.xlsx", std::process::id()));
+    std::fs::write(&path, b"PK, and then nothing like a workbook").unwrap();
+    let e = Doc::open(&path).err().unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert!(e.starts_with("This file could not be opened: ") && e.contains("ip"), "{e}");
+    let mut t = T::new(Doc::blank());
+    let long = "This file could not be opened: internal error: index out of bounds: the len is 0 but the index is 0, while reading a workbook with a rather long story to tell about what went wrong (at ironcalc_base-0.9.1/src/expressions/parser/static_analysis.rs:1309)";
+    t.0.state_mut().check(Err(long.into()));
+    t.steps(3);
+    let r = t.0.get_by_label(long).rect();
+    assert!(r.left() >= 0.0 && r.right() <= 1360.0, "{r:?}");
+    t.shot("long-error");
+    t.0.state_mut().check(Err("Short one".into()));
+    t.steps(3);
+    t.shot("short-error");
+}

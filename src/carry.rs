@@ -287,45 +287,6 @@ fn wrap_tail(xml: &str, (start, end): (usize, usize)) -> Option<(String, usize)>
     Some((format!("{head}{}</worksheet>", &xml[start..end]), head.len()))
 }
 
-/// Rewrites two valid things the importer misreads: absolute paths ("/xl/comments1.xml")
-/// in sheet relationships, and empty cells typed as numbers, which it takes for zeros.
-pub fn normalize(bytes: Vec<u8>) -> Vec<u8> {
-    let fix = || -> Option<Vec<u8>> {
-        let mut zip = ZipArchive::new(Cursor::new(&bytes[..])).ok()?;
-        let names: Vec<String> = zip.file_names().flatten().map(|n| n.to_string()).collect();
-        let mut new = std::collections::HashMap::new();
-        for n in names.iter().filter(|n| n.starts_with("xl/worksheets/")) {
-            let mut t = String::new();
-            zip.by_name(n).ok()?.read_to_string(&mut t).ok()?;
-            let pairs: &[(&str, &str)] = if n.ends_with(".rels") {
-                &[("Target=\"/xl/", "Target=\"../"), ("Target='/xl/", "Target='../")]
-            } else {
-                &[(" t=\"n\"></c>", "></c>"), (" t=\"n\"/>", "/>"), (" t=\"n\" />", "/>")]
-            };
-            if pairs.iter().any(|p| t.contains(p.0)) {
-                new.insert(n.clone(), pairs.iter().fold(t, |t, p| t.replace(p.0, p.1)));
-            }
-        }
-        if new.is_empty() {
-            return None;
-        }
-        let mut out = ZipWriter::new(Cursor::new(Vec::new()));
-        for i in 0..zip.len() {
-            let f = zip.by_index_raw(i).ok()?;
-            let name = f.name().ok()?.to_string();
-            match new.get(&name) {
-                None => out.raw_copy_file(f).ok()?,
-                Some(t) => {
-                    out.start_file(name, SimpleFileOptions::default()).ok()?;
-                    out.write_all(t.as_bytes()).ok()?;
-                }
-            }
-        }
-        Some(out.finish().ok()?.into_inner())
-    };
-    fix().unwrap_or(bytes)
-}
-
 pub fn parse_ref(r: &str) -> Option<[i32; 4]> {
     let one = |s: &str| -> Option<(i32, i32)> {
         let s = s.replace('$', "");
@@ -404,6 +365,9 @@ impl Carry {
             .into_iter()
             .map(|r| (r.id.clone(), r))
             .collect();
+        if wb.contains("http://purl.oclc.org/ooxml/") {
+            lost.insert("charts, images, comments and filters (this is a \"Strict Open XML\" file)");
+        }
         let mut sheets = vec![];
         if let Ok(d) = Document::parse(&wb) {
             for n in d.descendants().filter(|n| n.tag_name().name() == "sheet") {
@@ -416,6 +380,9 @@ impl Carry {
 
         for (name, path) in sheets {
             let Some(xml) = read_text(&mut zip, &path) else { continue };
+            if xml.contains("t=\"dataTable\"") {
+                lost.insert("what-if data tables (their current values stay)");
+            }
             if sheet_view_tag(&xml).is_some_and(|r| {
                 let t = &xml[r];
                 t.contains("rightToLeft=\"1\"") || t.contains("rightToLeft=\"true\"")

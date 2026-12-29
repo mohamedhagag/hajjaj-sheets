@@ -1125,7 +1125,10 @@ pub fn toast(app: &mut App, ctx: &Context) {
             ui.horizontal(|ui| {
                 let (i, c) = if t.error { (ph::WARNING_CIRCLE, Color32::from_rgb(0xFF, 0xA8, 0x94)) } else { (ph::CHECK_CIRCLE, Color32::from_rgb(0x7F, 0xE0, 0xBC)) };
                 ui.label(RichText::new(i).size(17.0).color(c));
-                ui.label(RichText::new(bidi::visual(&t.text)).color(Color32::WHITE));
+                ui.scope(|ui| {
+                    ui.set_max_width(ctx.content_rect().width().min(800.0) - 100.0);
+                    ui.add(egui::Label::new(RichText::new(bidi::visual(&t.text)).color(Color32::WHITE)).wrap());
+                });
             });
         });
     });

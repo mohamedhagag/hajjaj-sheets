@@ -28,6 +28,10 @@ unicode-bidi = "0.3.18"
 ureq = "3"
 zip = "9.10.1"
 
+# Opens files that ironcalc 0.9.1 refuses or crashes on; see vendor/ironcalc/CHANGES.md
+[patch.crates-io]
+ironcalc = { path = "vendor/ironcalc" }
+
 [dev-dependencies]
 egui_kittest = { version = "0.35", features = ["eframe", "wgpu"] }
 image = "0.25"
